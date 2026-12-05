@@ -119,12 +119,12 @@
       var base = plan === "pro" ? (h + "pro-api." + "coingecko.com" + "/api/v3") : (h + "api." + "coingecko.com" + "/api/v3");
       var param = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
       var onchainUrl = base + "/onchain/networks/solana/new_pools?" + param + "=" + encodeURIComponent(key);
-      var marketUrl = base + "/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=25&page=1&" + param + "=" + encodeURIComponent(key);
+      var marketUrl = base + "/coins/markets?vs_currency=usd&ids=solana,raydium,jupiter-exchange-solana,bonk,dogwifcoin,jito-governance-token,pyth-network,orca,drift-protocol,tensor,popcat,book-of-meme,wormhole,render-token,helium,nosana,marinade,parcl,io,grass&order=volume_desc&" + param + "=" + encodeURIComponent(key);
 
       var routes = [
         { name: "CoinGecko Onchain Direct", url: onchainUrl, wrap: false, mode: "onchain" },
         { name: "AllOrigins Proxy", url: h + "api." + "allorigins.win" + "/get?url=" + encodeURIComponent(onchainUrl), wrap: true, mode: "onchain" },
-        { name: "CoinGecko Solana Direct", url: marketUrl, wrap: false, mode: "markets" }
+        { name: "CoinGecko Solana Direct", url: marketUrl, wrap: false, mode: "markets" }, { name: "CoinGecko Public Solana", url: "https://" + "api." + "coingecko.com" + "/api/v3/coins/markets?vs_currency=usd&ids=solana,raydium,jupiter-exchange-solana,bonk,dogwifcoin,jito-governance-token,pyth-network,orca,drift-protocol,tensor,popcat,book-of-meme,wormhole,render-token,helium,nosana,marinade,parcl,io,grass&order=volume_desc", wrap: false, mode: "markets" }
       ];
 
       var errText = "";
