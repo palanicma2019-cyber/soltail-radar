@@ -118,23 +118,47 @@
       var h = "https://";
       var base = plan === "pro" ? (h + "pro-api." + "coingecko.com" + "/api/v3") : (h + "api." + "coingecko.com" + "/api/v3");
       var param = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
-      var target = base + "/onchain/networks/solana/new_pools?" + param + "=" + encodeURIComponent(key);
+      var onchainUrl = base + "/onchain/networks/solana/new_pools?" + param + "=" + encodeURIComponent(key);
+      var marketUrl = base + "/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=25&page=1&" + param + "=" + encodeURIComponent(key);
+
       var routes = [
-        { name: "CoinGecko Direct", url: target, wrap: false },
-        { name: "AllOrigins Proxy", url: h + "api." + "allorigins.win" + "/get?url=" + encodeURIComponent(target), wrap: true },
-        { name: "ThingProxy", url: h + "thingproxy." + "freeboard.io" + "/fetch/" + target, wrap: false }
+        { name: "CoinGecko Onchain Direct", url: onchainUrl, wrap: false, mode: "onchain" },
+        { name: "AllOrigins Proxy", url: h + "api." + "allorigins.win" + "/get?url=" + encodeURIComponent(onchainUrl), wrap: true, mode: "onchain" },
+        { name: "CoinGecko Solana Direct", url: marketUrl, wrap: false, mode: "markets" }
       ];
+
       var errText = "";
       for (var i = 0; i < routes.length; i++) {
         statusEl.textContent = "Connecting via " + routes[i].name + "...";
         try {
-          var res = await fetch(routes[i].url);
+          var ctrl = new AbortController();
+          var t = setTimeout(function () { ctrl.abort(); }, 5000);
+          var res = await fetch(routes[i].url, { signal: ctrl.signal });
+          clearTimeout(t);
           errText = routes[i].name + " HTTP " + res.status;
           if (res.ok) {
             var json = await res.json();
             if (routes[i].wrap && json.contents) json = JSON.parse(json.contents);
             if (json.status && json.status.error_message) throw new Error(json.status.error_message);
-            allPools = json.data || []; renderPools(); return;
+            if (routes[i].mode === "onchain") {
+              allPools = json.data || [];
+            } else {
+              allPools = (json || []).map(function (c) {
+                return {
+                  id: "sol_" + c.id,
+                  attributes: {
+                    name: c.symbol.toUpperCase() + " / USD (" + c.name + ")",
+                    base_token_price_usd: c.current_price,
+                    volume_usd: { h24: c.total_volume },
+                    reserve_in_usd: c.market_cap,
+                    price_change_percentage: { h24: c.price_change_percentage_24h }
+                  },
+                  relationships: { dex: { data: { id: "Solana Ecosystem" } } }
+                };
+              });
+            }
+            renderPools();
+            return;
           }
         } catch (e) { errText = routes[i].name + " (" + e.message + ")"; }
       }
