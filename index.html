@@ -115,13 +115,13 @@
     async function loadNewPools() {
       var key = apiKeyInput.value.trim(), plan = planSelect.value;
       if (!key) { statusEl.textContent = "Step 1: Paste your CoinGecko API key in the top box and click Save Key."; return; }
-      var base = plan === "pro" ? "https://coingecko.com" : "https://coingecko.com";
+      var base = plan === "pro" ? ("https://" + "pro-api." + "coingecko.com" + "/api/v3") : ("https://" + "api." + "coingecko.com" + "/api/v3");
       var param = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
       var target = base + "/onchain/networks/solana/new_pools?" + param + "=" + encodeURIComponent(key);
       var routes = [
         { name: "CoinGecko API", url: target },
-        { name: "Proxy 1", url: "https://corsproxy.io??" + encodeURIComponent(target) },
-        { name: "Proxy 2", url: "https://codetabs.com" + encodeURIComponent(target) }
+        { name: "Proxy 1", url: "https://" + "corsproxy.io" + "/?" + encodeURIComponent(target) },
+        { name: "Proxy 2", url: "https://" + "api." + "codetabs.com" + "/v1/proxy?quest=" + encodeURIComponent(target) }
       ];
       var errText = "";
       for (var i = 0; i < routes.length; i++) {
