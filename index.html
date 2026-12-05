@@ -55,177 +55,175 @@
       <button type="button" class="secondary" id="refreshBtn">Refresh</button>
     </div>
 
-    <p id="status" style="color:#38bdf8">Loading...</p>
+    <p id="status" style="color:#38bdf8">Starting app...</p>
     <div id="pools"></div>
 
     <footer>Data by Coingecko API</footer>
   </div>
 
   <script>
-    window.addEventListener("DOMContentLoaded", function () {
-      var allPools = [];
-      var walletAddress = null;
-      var showWatchlistOnly = false;
+    var allPools = [];
+    var walletAddress = null;
+    var showWatchlistOnly = false;
 
-      var apiKeyInput = document.getElementById("apiKeyInput");
-      var planSelect = document.getElementById("planSelect");
-      var statusEl = document.getElementById("status");
-      var connectBtn = document.getElementById("connectBtn");
+    var apiKeyInput = document.getElementById("apiKeyInput");
+    var planSelect = document.getElementById("planSelect");
+    var statusEl = document.getElementById("status");
+    var connectBtn = document.getElementById("connectBtn");
 
-      apiKeyInput.value = localStorage.getItem("cg_api_key") || "";
-      planSelect.value = localStorage.getItem("cg_api_plan") || "demo";
+    apiKeyInput.value = localStorage.getItem("cg_api_key") || "";
+    planSelect.value = localStorage.getItem("cg_api_plan") || "demo";
 
-      function getWatchlistKey() {
-        return "soltail_watch_" + (walletAddress || "guest");
+    function getWatchlistKey() {
+      return "soltail_watch_" + (walletAddress || "guest");
+    }
+
+    function getWatchlist() {
+      try {
+        return JSON.parse(localStorage.getItem(getWatchlistKey()) || "[]");
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function toggleWatchlist(poolId) {
+      var list = getWatchlist();
+      var idx = list.indexOf(poolId);
+      if (idx !== -1) {
+        list.splice(idx, 1);
+      } else {
+        list.push(poolId);
+      }
+      localStorage.setItem(getWatchlistKey(), JSON.stringify(list));
+      renderPools();
+    }
+
+    function makeEl(tag, className, text) {
+      var el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function renderPools() {
+      var search = document.getElementById("searchInput").value.toLowerCase();
+      var minLiq = Number(document.getElementById("liqFilter").value);
+      var watchlist = getWatchlist();
+      document.getElementById("tabWatchlist").textContent = "My Watchlist (" + watchlist.length + ")";
+
+      var filtered = allPools.filter(function (p) {
+        var attr = p.attributes || {};
+        var nameMatch = (attr.name || "").toLowerCase().indexOf(search) !== -1;
+        var liqMatch = Number(attr.reserve_in_usd || 0) >= minLiq;
+        var watchMatch = !showWatchlistOnly || watchlist.indexOf(p.id) !== -1;
+        return nameMatch && liqMatch && watchMatch;
+      });
+
+      statusEl.textContent = "Showing " + filtered.length + " live Solana pools" + (walletAddress ? " | Wallet linked" : "");
+
+      var container = document.getElementById("pools");
+      container.innerHTML = "";
+
+      if (filtered.length === 0) {
+        container.appendChild(makeEl("div", "card", "No pools match your current filter. Try clearing the search box or choosing All Liquidity."));
+        return;
       }
 
-      function getWatchlist() {
+      filtered.forEach(function (p) {
+        var attr = p.attributes || {};
+        var dexName = (p.relationships && p.relationships.dex && p.relationships.dex.data && p.relationships.dex.data.id) || "Solana DEX";
+        var price = Number(attr.base_token_price_usd || 0);
+        var vol24h = Number((attr.volume_usd && attr.volume_usd.h24) || 0);
+        var liquidity = Number(attr.reserve_in_usd || 0);
+        var change24h = Number((attr.price_change_percentage && attr.price_change_percentage.h24) || 0);
+        var isStarred = watchlist.indexOf(p.id) !== -1;
+
+        var riskLabel = liquidity >= 10000 ? "Healthy Liq" : liquidity >= 2000 ? "Low Liq" : "Micro / High Risk";
+        var riskBg = liquidity >= 10000 ? "#064e3b" : liquidity >= 2000 ? "#78350f" : "#7f1d1d";
+        var priceStr = price < 0.01 ? price.toFixed(6) : price.toFixed(4);
+        var sign = change24h >= 0 ? "+" : "";
+
+        var card = makeEl("div", "card");
+        var left = makeEl("div", "left");
+
+        var starBtn = makeEl("button", "star-btn", isStarred ? "★" : "☆");
+        starBtn.type = "button";
+        starBtn.onclick = function () { toggleWatchlist(p.id); };
+        left.appendChild(starBtn);
+
+        var info = makeEl("div");
+        var titleRow = makeEl("div");
+        titleRow.appendChild(makeEl("strong", "", attr.name || "Unknown Pool"));
+        titleRow.appendChild(makeEl("span", "badge", dexName));
+
+        var riskBadge = makeEl("span", "risk-badge", riskLabel);
+        riskBadge.style.background = riskBg;
+        titleRow.appendChild(riskBadge);
+        info.appendChild(titleRow);
+
+        var metaText = "24h Vol: $" + vol24h.toLocaleString(undefined, { maximumFractionDigits: 0 }) +
+                       " | Liquidity: $" + liquidity.toLocaleString(undefined, { maximumFractionDigits: 0 });
+        info.appendChild(makeEl("div", "meta", metaText));
+        left.appendChild(info);
+
+        var right = makeEl("div", "right");
+        right.appendChild(makeEl("strong", "", "$" + priceStr));
+        var chg = makeEl("div", "meta", sign + change24h.toFixed(2) + "% (24h)");
+        chg.style.color = change24h >= 0 ? "#14f195" : "#f87171";
+        right.appendChild(chg);
+
+        card.appendChild(left);
+        card.appendChild(right);
+        container.appendChild(card);
+      });
+    }
+
+    async function fetchWithTimeout(url, ms) {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, ms);
+      try {
+        var res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        return res;
+      } catch (e) {
+        clearTimeout(timer);
+        throw e;
+      }
+    }
+
+    async function loadNewPools() {
+      var key = apiKeyInput.value.trim();
+      var plan = planSelect.value;
+
+      if (!key) {
+        statusEl.textContent = "Paste your CoinGecko API key above and click Save Key.";
+        return;
+      }
+
+      var baseUrl = plan === "pro"
+        ? "https://coingecko.com"
+        : "https://coingecko.com";
+      var paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
+      var targetUrl = baseUrl + "/onchain/networks/solana/new_pools?" + paramName + "=" + encodeURIComponent(key);
+
+      var routes = [
+        { label: "CoinGecko API directly", url: targetUrl },
+        { label: "CORS Proxy 1", url: "https://corsproxy.io?" + encodeURIComponent(targetUrl) },
+        { label: "CORS Proxy 2", url: "https://codetabs.com" + encodeURIComponent(targetUrl) }
+      ];
+
+      var lastStatus = "";
+      for (var i = 0; i < routes.length; i++) {
+        var r = routes[i];
+        statusEl.textContent = "Connecting via " + r.label + "...";
         try {
-          return JSON.parse(localStorage.getItem(getWatchlistKey()) || "[]");
-        } catch (e) {
-          return [];
-        }
-      }
-
-      function toggleWatchlist(poolId) {
-        var list = getWatchlist();
-        var idx = list.indexOf(poolId);
-        if (idx !== -1) {
-          list.splice(idx, 1);
-        } else {
-          list.push(poolId);
-        }
-        localStorage.setItem(getWatchlistKey(), JSON.stringify(list));
-        renderPools();
-      }
-
-      function makeEl(tag, className, text) {
-        var el = document.createElement(tag);
-        if (className) el.className = className;
-        if (text !== undefined) el.textContent = text;
-        return el;
-      }
-
-      function renderPools() {
-        var search = document.getElementById("searchInput").value.toLowerCase();
-        var minLiq = Number(document.getElementById("liqFilter").value);
-        var watchlist = getWatchlist();
-        document.getElementById("tabWatchlist").textContent = "My Watchlist (" + watchlist.length + ")";
-
-        var filtered = allPools.filter(function (p) {
-          var attr = p.attributes || {};
-          var nameMatch = (attr.name || "").toLowerCase().indexOf(search) !== -1;
-          var liqMatch = Number(attr.reserve_in_usd || 0) >= minLiq;
-          var watchMatch = !showWatchlistOnly || watchlist.indexOf(p.id) !== -1;
-          return nameMatch && liqMatch && watchMatch;
-        });
-
-        statusEl.textContent = "Showing " + filtered.length + " live Solana pools" + (walletAddress ? " | Wallet linked" : "");
-
-        var container = document.getElementById("pools");
-        container.innerHTML = "";
-
-        if (filtered.length === 0) {
-          container.appendChild(makeEl("div", "card", "No pools match your current filter."));
-          return;
-        }
-
-        filtered.forEach(function (p) {
-          var attr = p.attributes || {};
-          var dexName = (p.relationships && p.relationships.dex && p.relationships.dex.data && p.relationships.dex.data.id) || "Solana DEX";
-          var price = Number(attr.base_token_price_usd || 0);
-          var vol24h = Number((attr.volume_usd && attr.volume_usd.h24) || 0);
-          var liquidity = Number(attr.reserve_in_usd || 0);
-          var change24h = Number((attr.price_change_percentage && attr.price_change_percentage.h24) || 0);
-          var isStarred = watchlist.indexOf(p.id) !== -1;
-
-          var riskLabel = liquidity >= 10000 ? "Healthy Liq" : liquidity >= 2000 ? "Low Liq" : "Micro / High Risk";
-          var riskBg = liquidity >= 10000 ? "#064e3b" : liquidity >= 2000 ? "#78350f" : "#7f1d1d";
-          var priceStr = price < 0.01 ? price.toFixed(6) : price.toFixed(4);
-          var sign = change24h >= 0 ? "+" : "";
-
-          var card = makeEl("div", "card");
-          var left = makeEl("div", "left");
-
-          var starBtn = makeEl("button", "star-btn", isStarred ? "★" : "☆");
-          starBtn.type = "button";
-          starBtn.onclick = function () { toggleWatchlist(p.id); };
-          left.appendChild(starBtn);
-
-          var info = makeEl("div");
-          var titleRow = makeEl("div");
-          titleRow.appendChild(makeEl("strong", "", attr.name || "Unknown Pool"));
-          titleRow.appendChild(makeEl("span", "badge", dexName));
-
-          var riskBadge = makeEl("span", "risk-badge", riskLabel);
-          riskBadge.style.background = riskBg;
-          titleRow.appendChild(riskBadge);
-          info.appendChild(titleRow);
-
-          var metaText = "24h Vol: $" + vol24h.toLocaleString(undefined, { maximumFractionDigits: 0 }) +
-                         " | Liquidity: $" + liquidity.toLocaleString(undefined, { maximumFractionDigits: 0 });
-          info.appendChild(makeEl("div", "meta", metaText));
-          left.appendChild(info);
-
-          var right = makeEl("div", "right");
-          right.appendChild(makeEl("strong", "", "$" + priceStr));
-          var chg = makeEl("div", "meta", sign + change24h.toFixed(2) + "% (24h)");
-          chg.style.color = change24h >= 0 ? "#14f195" : "#f87171";
-          right.appendChild(chg);
-
-          card.appendChild(left);
-          card.appendChild(right);
-          container.appendChild(card);
-        });
-      }
-
-      async function fetchWithTimeout(url, ms) {
-        var controller = new AbortController();
-        var timer = setTimeout(function () { controller.abort(); }, ms);
-        try {
-          var res = await fetch(url, { signal: controller.signal });
-          clearTimeout(timer);
-          return res;
-        } catch (e) {
-          clearTimeout(timer);
-          throw e;
-        }
-      }
-
-      async function loadNewPools() {
-        var key = apiKeyInput.value.trim();
-        var plan = planSelect.value;
-
-        if (!key) {
-          statusEl.textContent = "Paste your CoinGecko API key above and click Save Key.";
-          return;
-        }
-
-        var baseUrl = plan === "pro"
-          ? "https://coingecko.com"
-          : "https://coingecko.com";
-        var paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
-        var targetUrl = baseUrl + "/onchain/networks/solana/new_pools?" + paramName + "=" + encodeURIComponent(key);
-
-        var routes = [
-          { label: "CoinGecko API directly", url: targetUrl },
-          { label: "CORS Proxy 1", url: "https://corsproxy.io?" + encodeURIComponent(targetUrl) },
-          { label: "CORS Proxy 2", url: "https://codetabs.com" + encodeURIComponent(targetUrl) }
-        ];
-
-        var lastStatus = "";
-        for (var i = 0; i < routes.length; i++) {
-          var r = routes[i];
-          statusEl.textContent = "Connecting via " + r.label + "...";
-          try {
-            var res = await fetchWithTimeout(r.url, 6000);
-	lastStatus = r.label + " HTTP " + res.status;
-if (res.ok) {
-var json = await res.json();
-if (json.status && json.status.error_message) {
-throw new Error(json.status.error_message);
-}
-allPools = json.data || [];
+          var res = await fetchWithTimeout(r.url, 4000);
+          lastStatus = r.label + " HTTP " + res.status;
+          if (res.ok) {
+            var json = await res.json();
+            if (json.status && json.status.error_message) {
+              throw new Error(json.status.error_message);
+            }allPools = json.data || [];
 renderPools();
 return;
 }
@@ -270,4 +268,3 @@ document.getElementById("tabAll").classList.remove("active");
 renderPools();
 };
 loadNewPools();
-});
