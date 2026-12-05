@@ -55,7 +55,7 @@
       <button type="button" class="secondary" id="refreshBtn">Refresh</button>
     </div>
 
-    <p id="status" style="color:#38bdf8">Starting app...</p>
+    <p id="status" style="color:#38bdf8">Loading...</p>
     <div id="pools"></div>
 
     <footer>Data by Coingecko API</footer>
@@ -89,11 +89,8 @@
     function toggleWatchlist(poolId) {
       var list = getWatchlist();
       var idx = list.indexOf(poolId);
-      if (idx !== -1) {
-        list.splice(idx, 1);
-      } else {
-        list.push(poolId);
-      }
+      if (idx !== -1) list.splice(idx, 1);
+      else list.push(poolId);
       localStorage.setItem(getWatchlistKey(), JSON.stringify(list));
       renderPools();
     }
@@ -125,7 +122,7 @@
       container.innerHTML = "";
 
       if (filtered.length === 0) {
-        container.appendChild(makeEl("div", "card", "No pools match your current filter. Try clearing the search box or choosing All Liquidity."));
+        container.appendChild(makeEl("div", "card", "No pools match your filter. Clear search or pick All Liquidity."));
         return;
       }
 
@@ -178,19 +175,6 @@
       });
     }
 
-    async function fetchWithTimeout(url, ms) {
-      var controller = new AbortController();
-      var timer = setTimeout(function () { controller.abort(); }, ms);
-      try {
-        var res = await fetch(url, { signal: controller.signal });
-        clearTimeout(timer);
-        return res;
-      } catch (e) {
-        clearTimeout(timer);
-        throw e;
-      }
-    }
-
     async function loadNewPools() {
       var key = apiKeyInput.value.trim();
       var plan = planSelect.value;
@@ -200,9 +184,7 @@
         return;
       }
 
-      var baseUrl = plan === "pro"
-        ? "https://coingecko.com"
-        : "https://coingecko.com";
+      var baseUrl = plan === "pro" ? "https://coingecko.com" : "https://coingecko.com";
       var paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
       var targetUrl = baseUrl + "/onchain/networks/solana/new_pools?" + paramName + "=" + encodeURIComponent(key);
 
@@ -217,25 +199,26 @@
         var r = routes[i];
         statusEl.textContent = "Connecting via " + r.label + "...";
         try {
-          var res = await fetchWithTimeout(r.url, 4000);
+          var res = await fetch(r.url);
           lastStatus = r.label + " HTTP " + res.status;
           if (res.ok) {
             var json = await res.json();
             if (json.status && json.status.error_message) {
               throw new Error(json.status.error_message);
-            }allPools = json.data || [];
-renderPools();
-return;
-}
-} catch (e) {
-lastStatus = r.label + " (" + e.message + ")";
-}
-}
-statusEl.textContent = "Error: Could not load data (" + lastStatus + "). Check API key or Plan.";
-}
-document.getElementById("saveKeyBtn").onclick = function () {
-localStorage.setItem("cg_api_key", apiKeyInput.value.trim());
-localStorage.setItem("cg_api_plan", planSelect.value);
+            }
+            allPools = json.data || [];
+            renderPools();
+            return;
+          }
+        } catch (e) {
+          lastStatus = r.label + " (" + e.message + ")";
+        }
+      }
+      statusEl.textContent = "Error: Could not load data (" + lastStatus + "). Check API key or Plan.";
+    }
+
+    document.getElementById("saveKeyBtn").onclick = function () {
+      localStorage.setItem("cg_api_key", apiKeyInput.value.trim());localStorage.setItem("cg_api_plan", planSelect.value);
 loadNewPools();
 };
 connectBtn.onclick = async function () {
@@ -268,3 +251,6 @@ document.getElementById("tabAll").classList.remove("active");
 renderPools();
 };
 loadNewPools();
+
+
+
