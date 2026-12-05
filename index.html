@@ -51,7 +51,7 @@
       <button class="secondary" id="refreshBtn">↻ Refresh</button>
     </div>
 
-    <p id="status" style="color:#94a3b8">Loading new Solana pools...</p>
+    <p id="status" style="color:#38bdf8">Initializing SolTail Radar...</p>
     <div id="pools"></div>
 
     <footer>Data by Coingecko API</footer>
@@ -106,29 +106,45 @@
       renderPools();
     }
 
-    async function fetchWithCorsFallback(targetUrl) {
-      const urls = [
-        targetUrl,
-        `https://corsproxy.io{encodeURIComponent(targetUrl)}`,
-        `https://codetabs.com{encodeURIComponent(targetUrl)}`
+    async function fetchWithTimeout(url, ms = 6000) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), ms);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(id);
+        return res;
+      } catch (e) {
+        clearTimeout(id);
+        throw e;
+      }
+    }
+
+    async function fetchWithCorsFallback(targetUrl, statusEl) {
+      const routes = [
+        { label: "CoinGecko API directly", url: targetUrl },
+        { label: "CORS Proxy 1", url: `https://corsproxy.io{encodeURIComponent(targetUrl)}` },
+        { label: "CORS Proxy 2", url: `https://codetabs.com{encodeURIComponent(targetUrl)}` }
       ];
-      for (const u of urls) {
+
+      for (const r of routes) {
+        statusEl.textContent = `Connecting via ${r.label}...`;
         try {
-          const res = await fetch(u);
-          if (res.ok) return await res.json();
+          const res = await fetchWithTimeout(r.url, 6000);
+          if (res.ok) {
+            return await res.json();
+          }
         } catch (e) {}
       }
-      throw new Error("Could not reach CoinGecko API from browser.");
+      throw new Error("All routes timed out or returned an error. Check your API key and Plan dropdown.");
     }
 
     async function loadNewPools() {
       const statusEl = document.getElementById("status");
-      statusEl.textContent = "Fetching live Solana pools from CoinGecko...";
       const key = apiKeyInput.value.trim();
       const plan = planSelect.value;
 
       if (!key) {
-        statusEl.textContent = "Paste your CoinGecko API key in the top box and click Save Key.";
+        statusEl.textContent = "Step 1: Paste your CoinGecko API key in the top box and click Save Key.";
         return;
       }
 
@@ -139,7 +155,7 @@
       const targetUrl = `${baseUrl}/onchain/networks/solana/new_pools?${paramName}=${encodeURIComponent(key)}`;
 
       try {
-        const json = await fetchWithCorsFallback(targetUrl);
+        const json = await fetchWithCorsFallback(targetUrl, statusEl);
         if (json.status && json.status.error_message) {
           throw new Error(json.status.error_message);
         }
@@ -205,22 +221,18 @@
               <strong>$${price < 0.01 ? price.toFixed(6) : price.toFixed(4)}</strong><br/>
               <small style="color:${changeColor}">
                 ${change24h >= 0 ? "+" : ""}${change24h.toFixed(2)}% (24h)
-              </small>
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    document.getElementById("searchInput").oninput = renderPools;
-    document.getElementById("liqFilter").onchange = renderPools;
-    document.getElementById("refreshBtn").onclick = loadNewPools;
-    document.getElementById("tabAll").onclick = () => {
-      showWatchlistOnly = false;
-      document.getElementById("tabAll").classList.add("active");
-      document.getElementById("tabWatchlist").classList.remove("active");
-      renderPools();
-    };
+              </small>`;
+}).join("");
+}
+document.getElementById("searchInput").oninput = renderPools;
+document.getElementById("liqFilter").onchange = renderPools;
+document.getElementById("refreshBtn").onclick = loadNewPools;
+document.getElementById("tabAll").onclick = () => {
+showWatchlistOnly = false;
+document.getElementById("tabAll").classList.add("active");
+document.getElementById("tabWatchlist").classList.remove("active");
+renderPools();
+};
 document.getElementById("tabWatchlist").onclick = () => {
 showWatchlistOnly = true;
 document.getElementById("tabWatchlist").classList.add("active");
