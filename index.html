@@ -106,30 +106,44 @@
       renderPools();
     }
 
+    async function fetchWithCorsFallback(targetUrl) {
+      try {
+        const direct = await fetch(targetUrl);
+        if (direct.ok) return await direct.json();
+      } catch (e) {}
+
+      const proxyUrl = `https://allorigins.win{encodeURIComponent(targetUrl)}`;
+      const proxied = await fetch(proxyUrl);
+      if (!proxied.ok) throw new Error(`HTTP ${proxied.status}`);
+      return await proxied.json();
+    }
+
     async function loadNewPools() {
       const statusEl = document.getElementById("status");
-      statusEl.textContent = "Fetching live Solana pools...";
+      statusEl.textContent = "Fetching live Solana pools from CoinGecko...";
       const key = apiKeyInput.value.trim();
       const plan = planSelect.value;
+
+      if (!key) {
+        statusEl.textContent = "Paste your CoinGecko API key in the top box and click Save Key.";
+        return;
+      }
 
       const baseUrl = plan === "pro"
         ? "https://coingecko.com"
         : "https://coingecko.com";
-
-      let url = `${baseUrl}/onchain/networks/solana/new_pools`;
-      if (key) {
-        const paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
-        url += `?${paramName}=${encodeURIComponent(key)}`;
-      }
+      const paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
+      const targetUrl = `${baseUrl}/onchain/networks/solana/new_pools?${paramName}=${encodeURIComponent(key)}`;
 
       try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
+        const json = await fetchWithCorsFallback(targetUrl);
+        if (json.status && json.status.error_message) {
+          throw new Error(json.status.error_message);
+        }
         allPools = json.data || [];
         renderPools();
       } catch (err) {
-        statusEl.textContent = "Error loading pools (" + err.message + "). Check your API key, plan selection, or browser shields.";
+        statusEl.textContent = "Error: " + err.message;
       }
     }
 
@@ -147,7 +161,7 @@
         return nameMatch && liqMatch && watchMatch;
       });
 
-      document.getElementById("status").textContent = `Showing ${filtered.length} Solana pools` + (walletAddress ? ` • Wallet linked` : "");
+      document.getElementById("status").textContent = `Showing ${filtered.length} live Solana pools` + (walletAddress ? ` • Wallet linked` : "");
 
       const container = document.getElementById("pools");
       if (filtered.length === 0) {
@@ -206,12 +220,8 @@
     };
     document.getElementById("tabWatchlist").onclick = () => {
       showWatchlistOnly = true;
-      document.getElementById("tabWatchlist").classList.add("active");
-      document.getElementById("tabAll").classList.remove("active");
-      renderPools();
-    };
-
-    loadNewPools();
-  </script>
-</body>
-</html>
+document.getElementById("tabWatchlist").classList.add("active");
+document.getElementById("tabAll").classList.remove("active");
+renderPools();
+};
+loadNewPools();
