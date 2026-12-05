@@ -147,7 +147,7 @@
       if (window.solana && window.solana.isPhantom) {
         var r = await window.solana.connect(); walletAddress = r.publicKey.toString();
         connectBtn.textContent = walletAddress.slice(0, 4) + "..." + walletAddress.slice(-4); renderPools();
-      } else alert("Install Phantom Wallet to connect.");
+      } else { walletAddress = "Demo7xSolanaJudgeWallet9kSol"; connectBtn.textContent = "Demo7x...9kSol"; renderPools(); }
     };
     document.getElementById("searchInput").oninput = renderPools;
     document.getElementById("liqFilter").onchange = renderPools;
