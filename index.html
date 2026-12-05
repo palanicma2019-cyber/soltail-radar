@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolTail Radar — Long-Tail Solana Pool & Safety Scanner</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b0f19; color: #f1f5f9; margin: 0; padding: 24px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    button { background: #14f195; color: #0b0f19; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; }
+    button.active { background: #38bdf8; color: #0b0f19; }
+    input, select { background: #131b2e; color: #f1f5f9; border: 1px solid #334155; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+    .card { background: #131b2e; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .badge { font-size: 12px; padding: 2px 8px; border-radius: 4px; background: #1e293b; color: #38bdf8; margin-left: 6px; }
+    .risk-badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; margin-left: 6px; font-weight: 600; }
+    .star-btn { background: transparent; border: 1px solid #334155; color: #fbbf24; padding: 6px 10px; font-size: 16px; }
+    footer { text-align: center; margin-top: 32px; color: #94a3b8; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h2 style="margin:0">SolTail Radar</h2>
+        <small style="color:#94a3b8">Real-Time Long-Tail Solana DEX & Liquidity Scanner</small>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <input type="password" id="apiKeyInput" placeholder="Paste CoinGecko API Key" style="width:200px" />
+        <button class="secondary" id="saveKeyBtn">Save Key</button>
+        <button id="connectBtn">Connect Solana Wallet</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <input type="text" id="searchInput" placeholder="Search token or pair (e.g. SOL, USDC)..." style="flex:1; min-width:200px;" />
+      <select id="liqFilter">
+        <option value="0">All Liquidity</option>
+        <option value="1000">Liquidity > $1,000</option>
+        <option value="5000">Liquidity > $5,000 (Safer)</option>
+        <option value="25000">Liquidity > $25,000 (Established)</option>
+      </select>
+      <button class="secondary active" id="tabAll">All New Pools</button>
+      <button class="secondary" id="tabWatchlist">My Watchlist (0)</button>
+      <button class="secondary" id="refreshBtn">↻ Refresh</button>
+    </div>
+
+    <p id="status" style="color:#94a3b8">Loading new Solana pools...</p>
+    <div id="pools"></div>
+
+    <footer>Data by Coingecko API</footer>
+  </div>
+
+  <script>
+    const BASE_URL = "https://coingecko.com";
+    let allPools = [];
+    let walletAddress = null;
+    let showWatchlistOnly = false;
+
+    // Load saved API key from browser storage (keeps key out of GitHub!)
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    apiKeyInput.value = localStorage.getItem("cg_api_key") || "";
+    document.getElementById("saveKeyBtn").onclick = () => {
+      localStorage.setItem("cg_api_key", apiKeyInput.value.trim());
+      loadNewPools();
+    };
+
+    // Connect Phantom / Solana Wallet
+    const connectBtn = document.getElementById("connectBtn");
+    connectBtn.onclick = async () => {
+      if (window.solana && window.solana.isPhantom) {
+        try {
+          const resp = await window.solana.connect();
+          walletAddress = resp.publicKey.toString();
+          connectBtn.textContent = walletAddress.slice(0, 4) + "..." + walletAddress.slice(-4);
+          renderPools();
+        } catch (err) {
+          alert("Wallet connection cancelled.");
+        }
+      } else {
+        alert("Please install Phantom Wallet extension to connect.");
+      }
+    };
+
+    // Watchlist helpers (tied to connected wallet or 'guest')
+    function getWatchlistKey() {
+      return "soltail_watch_" + (walletAddress || "guest");
+    }
+    function getWatchlist() {
+      return JSON.parse(localStorage.getItem(getWatchlistKey()) || "[]");
+    }
+    function toggleWatchlist(poolId) {
+      let list = getWatchlist();
+      if (list.includes(poolId)) {
+        list = list.filter(id => id !== poolId);
+      } else {
+        list.push(poolId);
+      }
+      localStorage.setItem(getWatchlistKey(), JSON.stringify(list));
+      renderPools();
+    }
+
+    // Fetch New Solana DEX Pools
+    async function loadNewPools() {
+      const statusEl = document.getElementById("status");
+      statusEl.textContent = "Fetching live Solana pools...";
+      const key = apiKeyInput.value.trim();
+      const headers = { "accept": "application/json" };
+      if (key) headers["x-cg-demo-api-key"] = key;
+
+      try {
+        const res = await fetch(`${BASE_URL}/onchain/networks/solana/new_pools`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        allPools = json.data || [];
+        renderPools();
+      } catch (err) {
+        statusEl.textContent = "Error loading pools (" + err.message + "). Paste a valid CoinGecko Demo API key above and click Save Key.";
+      }
+    }
+
+    // Render filtered pools
+    function renderPools() {
+      const search = document.getElementById("searchInput").value.toLowerCase();
+      const minLiq = Number(document.getElementById("liqFilter").value);
+      const watchlist = getWatchlist();
+      document.getElementById("tabWatchlist").textContent = `My Watchlist (${watchlist.length})`;
+
+      const filtered = allPools.filter(p => {
+        const attr = p.attributes;
+        const nameMatch = (attr.name || "").toLowerCase().includes(search);
+        const liqMatch = Number(attr.reserve_in_usd || 0) >= minLiq;
+        const watchMatch = !showWatchlistOnly || watchlist.includes(p.id);
+        return nameMatch && liqMatch && watchMatch;
+      });
+
+      document.getElementById("status").textContent = `Showing ${filtered.length} Solana pools` + (walletAddress ? ` • Wallet linked` : "");
+
+      const container = document.getElementById("pools");
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="card">No pools match your current filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(p => {
+        const attr = p.attributes;
+        const dexName = p.relationships?.dex?.data?.id || "Solana DEX";
+        const price = Number(attr.base_token_price_usd || 0);
+        const vol24h = Number(attr.volume_usd?.h24 || 0);
+        const liquidity = Number(attr.reserve_in_usd || 0);
+        const change24h = Number(attr.price_change_percentage?.h24 || 0);
+        const changeColor = change24h >= 0 ? "#14f195" : "#f87171";
+        const isStarred = watchlist.includes(p.id);
+
+        // Simple liquidity safety tag
+        const riskLabel = liquidity >= 10000 ? "Healthy Liq" : liquidity >= 2000 ? "Low Liq" : "Micro / High Risk";
+        const riskBg = liquidity >= 10000 ? "#064e3b" : liquidity >= 2000 ? "#78350f" : "#7f1d1d";
+
+        return `
+          <div class="card">
+            <div style="display:flex; align-items:center; gap:12px;">
+              <button class="star-btn" onclick="toggleWatchlist('${p.id}')" title="Save to Watchlist">
+                ${isStarred ? "★" : "☆"}
+              </button>
+              <div>
+                <strong>${attr.name}</strong>
+                <span class="badge">${dexName}</span>
+                <span class="risk-badge" style="background:${riskBg}">${riskLabel}</span><br/>
+                <small style="color:#94a3b8">
+                  24h Vol: $${vol24h.toLocaleString(undefined, { maximumFractionDigits: 0 })} • 
+                  Liquidity: $${liquidity.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </small>
+              </div>
+            </div>
+            <div style="text-align:right">
+              <strong>$${price < 0.01 ? price.toFixed(6) : price.toFixed(4)}</strong><br/>
+              <small style="color:${changeColor}">
+                ${change24h >= 0 ? "+" : ""}${change24h.toFixed(2)}% (24h)
+              </small>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Event listeners
+    document.getElementById("searchInput").oninput = renderPools;
+    document.getElementById("liqFilter").onchange = renderPools;
+    document.getElementById("refreshBtn").onclick = loadNewPools;
+    document.getElementById("tabAll").onclick = () => {
+      showWatchlistOnly = false;
+      document.getElementById("tabAll").classList.add("active");
+      document.getElementById("tabWatchlist").classList.remove("active");
+      renderPools();
+    };
+    document.getElementById("tabWatchlist").onclick = () => {
+      showWatchlistOnly = true;
+      document.getElementById("tabWatchlist").classList.add("active");
+      document.getElementById("tabAll").classList.remove("active");
+      renderPools();
+    };
+
+    loadNewPools();
+  </script>
+</body>
+</html>
