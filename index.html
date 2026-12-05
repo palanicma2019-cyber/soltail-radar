@@ -28,7 +28,11 @@
         <small style="color:#94a3b8">Real-Time Long-Tail Solana DEX & Liquidity Scanner</small>
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <input type="password" id="apiKeyInput" placeholder="Paste CoinGecko API Key" style="width:210px" />
+        <select id="planSelect" title="Select CoinGecko API Plan">
+          <option value="demo">Demo Plan</option>
+          <option value="pro">Analyst / Pro</option>
+        </select>
+        <input type="password" id="apiKeyInput" placeholder="Paste CoinGecko API Key" style="width:190px" />
         <button class="secondary" id="saveKeyBtn">Save Key</button>
         <button id="connectBtn">Connect Solana Wallet</button>
       </div>
@@ -47,22 +51,25 @@
       <button class="secondary" id="refreshBtn">↻ Refresh</button>
     </div>
 
-    <p id="status" style="color:#94a3b8">Paste your CoinGecko API Key in the top box and click Save Key to load pools...</p>
+    <p id="status" style="color:#94a3b8">Loading new Solana pools...</p>
     <div id="pools"></div>
 
     <footer>Data by Coingecko API</footer>
   </div>
 
   <script>
-    const BASE_URL = "https://coingecko.com";
     let allPools = [];
     let walletAddress = null;
     let showWatchlistOnly = false;
 
     const apiKeyInput = document.getElementById("apiKeyInput");
+    const planSelect = document.getElementById("planSelect");
     apiKeyInput.value = localStorage.getItem("cg_api_key") || "";
+    planSelect.value = localStorage.getItem("cg_api_plan") || "demo";
+
     document.getElementById("saveKeyBtn").onclick = () => {
       localStorage.setItem("cg_api_key", apiKeyInput.value.trim());
+      localStorage.setItem("cg_api_plan", planSelect.value);
       loadNewPools();
     };
 
@@ -103,17 +110,26 @@
       const statusEl = document.getElementById("status");
       statusEl.textContent = "Fetching live Solana pools...";
       const key = apiKeyInput.value.trim();
-      const headers = { "accept": "application/json" };
-      if (key) headers["x-cg-demo-api-key"] = key;
+      const plan = planSelect.value;
+
+      const baseUrl = plan === "pro"
+        ? "https://coingecko.com"
+        : "https://coingecko.com";
+
+      let url = `${baseUrl}/onchain/networks/solana/new_pools`;
+      if (key) {
+        const paramName = plan === "pro" ? "x_cg_pro_api_key" : "x_cg_demo_api_key";
+        url += `?${paramName}=${encodeURIComponent(key)}`;
+      }
 
       try {
-        const res = await fetch(`${BASE_URL}/onchain/networks/solana/new_pools`, { headers });
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         allPools = json.data || [];
         renderPools();
       } catch (err) {
-        statusEl.textContent = "Error loading pools (" + err.message + "). Paste a valid CoinGecko Demo API key above and click Save Key.";
+        statusEl.textContent = "Error loading pools (" + err.message + "). Check your API key, plan selection, or browser shields.";
       }
     }
 
