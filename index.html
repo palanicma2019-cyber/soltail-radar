@@ -27,8 +27,8 @@
         <h2 style="margin:0">SolTail Radar</h2>
         <small style="color:#94a3b8">Real-Time Long-Tail Solana DEX & Liquidity Scanner</small>
       </div>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <input type="password" id="apiKeyInput" placeholder="Paste CoinGecko API Key" style="width:200px" />
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input type="password" id="apiKeyInput" placeholder="Paste CoinGecko API Key" style="width:210px" />
         <button class="secondary" id="saveKeyBtn">Save Key</button>
         <button id="connectBtn">Connect Solana Wallet</button>
       </div>
@@ -47,7 +47,7 @@
       <button class="secondary" id="refreshBtn">↻ Refresh</button>
     </div>
 
-    <p id="status" style="color:#94a3b8">Loading new Solana pools...</p>
+    <p id="status" style="color:#94a3b8">Paste your CoinGecko API Key in the top box and click Save Key to load pools...</p>
     <div id="pools"></div>
 
     <footer>Data by Coingecko API</footer>
@@ -59,7 +59,6 @@
     let walletAddress = null;
     let showWatchlistOnly = false;
 
-    // Load saved API key from browser storage (keeps key out of GitHub!)
     const apiKeyInput = document.getElementById("apiKeyInput");
     apiKeyInput.value = localStorage.getItem("cg_api_key") || "";
     document.getElementById("saveKeyBtn").onclick = () => {
@@ -67,7 +66,6 @@
       loadNewPools();
     };
 
-    // Connect Phantom / Solana Wallet
     const connectBtn = document.getElementById("connectBtn");
     connectBtn.onclick = async () => {
       if (window.solana && window.solana.isPhantom) {
@@ -84,7 +82,6 @@
       }
     };
 
-    // Watchlist helpers (tied to connected wallet or 'guest')
     function getWatchlistKey() {
       return "soltail_watch_" + (walletAddress || "guest");
     }
@@ -102,7 +99,6 @@
       renderPools();
     }
 
-    // Fetch New Solana DEX Pools
     async function loadNewPools() {
       const statusEl = document.getElementById("status");
       statusEl.textContent = "Fetching live Solana pools...";
@@ -121,7 +117,6 @@
       }
     }
 
-    // Render filtered pools
     function renderPools() {
       const search = document.getElementById("searchInput").value.toLowerCase();
       const minLiq = Number(document.getElementById("liqFilter").value);
@@ -154,7 +149,6 @@
         const changeColor = change24h >= 0 ? "#14f195" : "#f87171";
         const isStarred = watchlist.includes(p.id);
 
-        // Simple liquidity safety tag
         const riskLabel = liquidity >= 10000 ? "Healthy Liq" : liquidity >= 2000 ? "Low Liq" : "Micro / High Risk";
         const riskBg = liquidity >= 10000 ? "#064e3b" : liquidity >= 2000 ? "#78350f" : "#7f1d1d";
 
@@ -185,7 +179,6 @@
       }).join("");
     }
 
-    // Event listeners
     document.getElementById("searchInput").oninput = renderPools;
     document.getElementById("liqFilter").onchange = renderPools;
     document.getElementById("refreshBtn").onclick = loadNewPools;
