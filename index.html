@@ -107,15 +107,18 @@
     }
 
     async function fetchWithCorsFallback(targetUrl) {
-      try {
-        const direct = await fetch(targetUrl);
-        if (direct.ok) return await direct.json();
-      } catch (e) {}
-
-      const proxyUrl = `https://allorigins.win{encodeURIComponent(targetUrl)}`;
-      const proxied = await fetch(proxyUrl);
-      if (!proxied.ok) throw new Error(`HTTP ${proxied.status}`);
-      return await proxied.json();
+      const urls = [
+        targetUrl,
+        `https://corsproxy.io{encodeURIComponent(targetUrl)}`,
+        `https://codetabs.com{encodeURIComponent(targetUrl)}`
+      ];
+      for (const u of urls) {
+        try {
+          const res = await fetch(u);
+          if (res.ok) return await res.json();
+        } catch (e) {}
+      }
+      throw new Error("Could not reach CoinGecko API from browser.");
     }
 
     async function loadNewPools() {
@@ -218,8 +221,8 @@
       document.getElementById("tabWatchlist").classList.remove("active");
       renderPools();
     };
-    document.getElementById("tabWatchlist").onclick = () => {
-      showWatchlistOnly = true;
+document.getElementById("tabWatchlist").onclick = () => {
+showWatchlistOnly = true;
 document.getElementById("tabWatchlist").classList.add("active");
 document.getElementById("tabAll").classList.remove("active");
 renderPools();
